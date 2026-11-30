@@ -12,7 +12,7 @@ import { Link } from "wouter";
 type NewsItem = { text: string; href?: string };
 
 const NEWS: NewsItem[] = [
-  { text: "LEIGHT NINE 實體專輯《AREA NIGHT》卡帶開賣", href: "/shop" },
+  { text: "LEIGHT NINE 實體專輯《AREA NIGHT》卡帶開售", href: "/shop" },
   { text: "LATE NIGHT CLUB LIVE", href: "/video" },
   { text: "LEIGHT NINE 近期演出", href: "/tour" },
 ];
