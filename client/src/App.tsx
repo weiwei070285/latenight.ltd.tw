@@ -1,12 +1,14 @@
 /* ============================================================
    App.tsx — Late Night Ltd.
    Routes: Home, About, Project, Tour, Discography, Video, Shop, Contact
+   EnterGate: 進站畫面 + 背景音樂（全站共用）
    ============================================================ */
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { Route, Router as WouterRouter, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
+import EnterGate from "./components/EnterGate";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import About from "./pages/About";
@@ -53,6 +55,7 @@ function App() {
           />
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <Router />
+            <EnterGate />
           </WouterRouter>
         </TooltipProvider>
       </ThemeProvider>
