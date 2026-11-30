@@ -5,6 +5,7 @@
    ============================================================ */
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
+import { asset } from "@/lib/asset";
 import { Menu, X, ShoppingCart } from "lucide-react";
 import { requestCheckoutScroll, useCartCount } from "@/lib/cartStore";
 import { socialLinks } from "@/lib/socialLinks";
@@ -52,8 +53,10 @@ export default function Navbar() {
     >
       <div className="max-w-[1400px] mx-auto px-6 lg:px-10">
         <div className="flex items-center justify-between h-16 lg:h-20">
-          {/* 左側留空（社群圖示已移到頁尾），讓購物車維持在右邊 */}
-          <div className="hidden lg:block w-10" aria-hidden="true" />
+          {/* 左上角：公司 LOGO（電腦版） */}
+          <Link href="/" className="hidden lg:flex items-center opacity-90 transition-opacity hover:opacity-100" aria-label="夢迴夜行 Late Night Ltd. 首頁">
+            <img src={asset("images/nav-logo.png")} alt="夢迴夜行 Late Night Ltd." className="h-14 w-auto" />
+          </Link>
 
           {/* Logo — center */}
           <Link href="/" className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center leading-none group">
