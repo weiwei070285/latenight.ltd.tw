@@ -55,7 +55,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16 lg:h-20">
           {/* 左上角：公司 LOGO（電腦版） */}
           <Link href="/" className="hidden lg:flex items-center opacity-90 transition-opacity hover:opacity-100" aria-label="夢迴夜行 Late Night Ltd. 首頁">
-            <img src={asset("images/nav-logo.png")} alt="夢迴夜行 Late Night Ltd." className="h-14 w-auto" />
+            <img src={asset("images/nav-logo.png")} alt="夢迴夜行 Late Night Ltd." className="h-7 w-auto" />
           </Link>
 
           {/* Logo — center */}
