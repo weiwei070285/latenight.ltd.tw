@@ -2,12 +2,12 @@
    Home Page — Late Night Ltd.
    Minimal hero with background image + contact section
    ============================================================ */
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "wouter";
 import Layout from "@/components/Layout";
 import { asset } from "@/lib/asset";
+import HeroLogo from "@/components/HeroLogo";
 
-const HERO_BG = asset("images/hero-logo-landscape.webp");
 const LOOP_VIDEO = asset("leight-nine-loop.mp4");
 const LOOP_POSTER = asset("images/leight-nine-loop-poster.webp");
 
@@ -66,12 +66,6 @@ function DiscographyVideo() {
 
 export default function Home() {
   const heroRef = useRef<HTMLDivElement>(null);
-  const [heroVisible, setHeroVisible] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setHeroVisible(true), 100);
-    return () => clearTimeout(timer);
-  }, []);
 
   return (
     <Layout>
@@ -80,28 +74,9 @@ export default function Home() {
         ref={heroRef}
         className="relative h-[75svh] min-h-[480px] md:h-screen md:min-h-[600px] flex items-center justify-center overflow-hidden bg-black"
       >
-        {/* Background image */}
-        <div className="absolute inset-0">
-          <img
-            src={HERO_BG}
-            alt=""
-            /* Landscape 16:9 logo on black; the artwork is the middle ~30% of the width.
-               Phones: show the whole image, enlarged so the artwork fills most of the width.
-               Desktop: fill the screen. */
-            className="w-full h-full object-contain scale-[3] md:object-cover md:scale-100 image-fade-in"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[oklch(0.10_0.005_285/0.5)] via-[oklch(0.10_0.005_285/0.3)] to-[oklch(0.10_0.005_285/0.9)]" />
-        </div>
+        {/* 動態 LOGO */}
+        <HeroLogo className="relative z-10 w-[88vw] max-w-[820px] md:mt-28 md:w-[min(56vw,calc((100vh-260px)*1.26))]" />
 
-        {/* Empty hero content area */}
-        <div
-          className="relative z-10 text-center px-6"
-          style={{
-            opacity: heroVisible ? 1 : 0,
-            transform: heroVisible ? "translateY(0)" : "translateY(32px)",
-            transition: "opacity 1000ms cubic-bezier(0.23, 1, 0.32, 1), transform 1000ms cubic-bezier(0.23, 1, 0.32, 1)",
-          }}
-        />
       </section>
 
       {/* ── LEIGHT NINE video → Discography ── */}
