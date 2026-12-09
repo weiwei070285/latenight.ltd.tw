@@ -8,7 +8,7 @@
    the page runs in preview mode and only simulates a successful order.
    ============================================================ */
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Check, CheckCircle2, Loader2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import Layout from "@/components/Layout";
 import { asset } from "@/lib/asset";
 import { onCheckoutRequest, useCart } from "@/lib/cartStore";
@@ -76,6 +76,56 @@ const products: Product[] = [
     image: TV_KEYCHAIN_IMAGE,
   },
 ];
+
+
+/* 常見問題（內容可直接修改這裡） */
+const FAQ: { q: string; a: ReactNode }[] = [
+  { q: "有哪些付款方式", a: "目前提供 LINE PAY 與銀行轉帳。付款完成後，請在表單填寫 LINE PAY 電話末三碼或匯款末五碼，方便我們對帳。" },
+  { q: "多久會收到商品呢", a: "送出訂單後會立即寄出訂單確認信。我們確認款項後，將於 5-7 個工作天內出貨，到貨時 7-11 會通知，再請留意簡訊。" },
+  { q: "沒收到訂單確認信怎麼辦", a: <>請先檢查垃圾信件匣或促銷內容分類。若仍未收到，請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a>，並附上姓名與手機。</> },
+  { q: "想修改收貨資訊", a: <>出貨前都可以更改，請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a>，並附上訂單編號、收件人姓名與手機。</> },
+  { q: "海外可以購買嗎？", a: <>目前僅提供台灣 7-ELEVEN 店到店取貨。海外需求請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a> 詢問。</> },
+];
+
+const SHOP_CSS = `
+.shop-zoom{position:relative;cursor:pointer}
+.shop-zoom img{transition:transform .7s cubic-bezier(.2,.7,.2,1),filter .5s}
+.shop-zoom-veil{position:absolute;inset:0;pointer-events:none;background:oklch(0.10 0.005 285/0.3);transition:background .5s}
+.shop-zoom-text{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none;font-family:ButlerCustom,serif;font-size:13px;letter-spacing:.35em;padding-left:.35em;color:#111;opacity:0;transform:translateY(10px);transition:opacity .45s,transform .45s cubic-bezier(.2,.7,.2,1)}
+.shop-zoom-text i{display:block;width:0;height:1px;background:#111;transition:width .5s .1s cubic-bezier(.2,.7,.2,1)}
+.shop-zoom:hover img,.shop-zoom:focus-visible img{filter:grayscale(1) brightness(1.15) contrast(.75);transform:scale(1.04)}
+.shop-zoom:hover .shop-zoom-veil,.shop-zoom:focus-visible .shop-zoom-veil{background:rgba(225,225,225,.55)}
+.shop-zoom:hover .shop-zoom-text,.shop-zoom:focus-visible .shop-zoom-text{opacity:1;transform:none}
+.shop-zoom:hover .shop-zoom-text i,.shop-zoom:focus-visible .shop-zoom-text i{width:56px}
+@media (hover:none){.shop-zoom-text{display:none}}
+.shop-add{z-index:2}
+.shop-add .shop-add-bag{display:none}
+.shop-add:hover .shop-add-plus,.shop-add:focus-visible .shop-add-plus{display:none}
+.shop-add:hover .shop-add-bag,.shop-add:focus-visible .shop-add-bag{display:block;animation:shopBag .3s ease}
+@keyframes shopBag{from{transform:scale(.6) rotate(-12deg);opacity:0}to{transform:none;opacity:1}}
+.shop-viewer{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.96);display:grid;grid-template-rows:auto minmax(0,1fr) auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+.shop-viewer.open{opacity:1;visibility:visible}
+.shop-viewer-top{display:flex;justify-content:space-between;align-items:center;padding:14px max(4vw,16px);font-size:12px;letter-spacing:1px;color:#6f6f6f}
+.shop-viewer-close{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid #333;color:#f2f0ec;background:none}
+.shop-viewer-stage{position:relative;min-height:0;display:grid}
+.shop-viewer-slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.shop-viewer-slides::-webkit-scrollbar{display:none}
+.shop-viewer-slide{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:0 max(4vw,16px)}
+.shop-viewer-slide img{max-width:100%;max-height:100%;object-fit:contain}
+.shop-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:48px;height:48px;background:rgba(0,0,0,.45);border:1px solid #3a3a3a;color:#f2f0ec;transition:border-color .3s}
+.shop-viewer-nav:hover{border-color:#bbb}
+.shop-viewer-nav.prev{left:max(2vw,8px)}.shop-viewer-nav.next{right:max(2vw,8px)}
+.shop-viewer-card{display:flex;gap:24px;justify-content:space-between;width:min(720px,calc(100% - 32px));margin:18px auto 24px;padding:18px 20px;border:1px solid rgba(255,255,255,.12);background:rgba(20,20,22,.9)}
+@media (max-width:600px){.shop-viewer-card{flex-direction:column;gap:14px}.shop-viewer-card .btn-scale{align-self:stretch}.shop-viewer-nav{width:40px;height:40px}}
+.shop-faq details{border-bottom:1px solid rgba(255,255,255,.1)}
+.shop-faq summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:18px 0;font-size:16px;letter-spacing:1px;color:#fff}
+.shop-faq summary::-webkit-details-marker{display:none}
+.shop-faq summary::before{content:"";width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #ff0000;transform:rotate(-90deg);transition:transform .3s;flex:none}
+.shop-faq details[open] summary::before{transform:none}
+.shop-faq .ans{padding:0 0 20px 22px;font-size:14px;line-height:1.8;letter-spacing:.5px;color:oklch(0.75 0.005 65)}
+.shop-faq a{color:#fff;text-decoration:underline;text-decoration-color:rgba(255,255,255,.4);text-underline-offset:4px}
+.shop-faq a:hover{color:#ff0000}
+`;
 
 function ProductImage({ src, alt, className }: { src: string | null; alt: string; className: string }) {
   if (src) return <img src={src} alt={alt} className={className} />;
@@ -294,8 +344,80 @@ export default function Shop() {
     }
   };
 
+  // ---- 商品大圖檢視：點圖片打開，左右切換商品 ----
+  const [viewer, setViewer] = useState<number | null>(null);
+  const viewerSlides = useRef<HTMLDivElement>(null);
+  const openViewer = (idx: number) => {
+    setViewer(idx);
+    document.body.style.overflow = "hidden";
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = viewerSlides.current;
+      if (el) el.scrollTo({ left: el.clientWidth * idx, behavior: "instant" as ScrollBehavior });
+    }));
+  };
+  const closeViewer = () => { setViewer(null); document.body.style.overflow = ""; };
+  const viewerGo = (d: number) => {
+    const el = viewerSlides.current; if (el === null || viewer === null) return;
+    const n = (viewer + d + products.length) % products.length;
+    el.scrollTo({ left: el.clientWidth * n, behavior: Math.abs(n - viewer) === 1 ? "smooth" : ("instant" as ScrollBehavior) });
+  };
+  const onViewerScroll = () => {
+    const el = viewerSlides.current; if (!el || viewer === null) return;
+    const n = Math.max(0, Math.min(products.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
+    if (n !== viewer) setViewer(n);
+  };
+  useEffect(() => {
+    if (viewer === null) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeViewer();
+      if (e.key === "ArrowRight") viewerGo(1);
+      if (e.key === "ArrowLeft") viewerGo(-1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const vp = viewer !== null ? products[viewer] : null;
+
   return (
     <Layout>
+      <style>{SHOP_CSS}</style>
+      {/* 商品大圖檢視 */}
+      <div className={`shop-viewer${viewer !== null ? " open" : ""}`} role="dialog" aria-modal="true" aria-label="商品圖片" aria-hidden={viewer === null}>
+        <div className="shop-viewer-top">
+          <span>{viewer !== null ? `${String(viewer + 1).padStart(2, "0")} / ${String(products.length).padStart(2, "0")}` : ""}</span>
+          <button type="button" className="shop-viewer-close" aria-label="關閉" onClick={closeViewer}><X className="h-5 w-5" aria-hidden="true" /></button>
+        </div>
+        <div className="shop-viewer-stage">
+          <div className="shop-viewer-slides" ref={viewerSlides} onScroll={onViewerScroll}
+            onClick={(e) => { if ((e.target as HTMLElement).classList.contains("shop-viewer-slide")) closeViewer(); }}>
+            {products.map((product) => (
+              <div className="shop-viewer-slide" key={product.id}>
+                {product.image ? <img src={product.image} alt={product.name} /> : null}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="shop-viewer-nav prev" aria-label="上一個商品" onClick={() => viewerGo(-1)}><ChevronLeft className="h-6 w-6" aria-hidden="true" /></button>
+          <button type="button" className="shop-viewer-nav next" aria-label="下一個商品" onClick={() => viewerGo(1)}><ChevronRight className="h-6 w-6" aria-hidden="true" /></button>
+        </div>
+        {vp && (
+          <div className="shop-viewer-card">
+            <div className="min-w-0">
+              <h3 className="font-['ButlerCustom'] text-[22px] leading-tight tracking-[1px] text-white">{vp.name}</h3>
+              <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed text-[oklch(0.75_0.005_65)]">{vp.description}</p>
+              <p className="mt-3 font-['ButlerCustom'] text-[14px] tracking-[0.2em] text-[#ff0000]">Price {formatCurrency(vp.price)}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => addToCart(vp.id)}
+              className={`btn-scale inline-flex shrink-0 items-center justify-center gap-2 self-end px-5 py-3 font-['ButlerCustom'] text-xs tracking-[0.16em] transition-colors ${
+                justAddedId === vp.id ? "bg-[#ff0000] text-white" : "bg-white text-black hover:bg-[#ff0000] hover:text-white"
+              }`}
+            >
+              {justAddedId === vp.id ? <><Check className="h-4 w-4" aria-hidden="true" />已加入</> : <><Plus className="h-4 w-4" aria-hidden="true" />加入購物車</>}
+            </button>
+          </div>
+        )}
+      </div>
       <section className="relative overflow-hidden bg-black px-6 pb-6 pt-32 lg:px-10 lg:pb-8 lg:pt-40">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_78%_20%,oklch(0.88_0.14_88/0.10),transparent_34%)]" />
         <div className="relative z-10 mx-auto max-w-[1400px]">
@@ -307,38 +429,44 @@ export default function Shop() {
       <section className="page-section pt-6! lg:pt-8!">
         <div className="mx-auto max-w-[1400px] px-6 lg:px-10">
           <div className="grid grid-cols-1 gap-12 md:grid-cols-2 lg:gap-16">
-            {products.map((product) => (
+            {products.map((product, idx) => (
               <article key={product.id} className="group flex flex-col items-start">
-                <div className="relative mb-6 aspect-square h-64 w-64 overflow-hidden lg:h-80 lg:w-80">
-                  <ProductImage src={product.image} alt={product.name} className="image-fade-in h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-                  <div className="absolute inset-0 bg-[oklch(0.10_0.005_285/0.3)] transition-colors duration-300 group-hover:bg-[oklch(0.10_0.005_285/0.15)]" />
-                </div>
-                <h2 className="font-['ButlerCustom'] text-lg text-white transition-colors duration-200 group-hover:text-[oklch(0.88_0.14_88)] lg:text-xl">{product.name}</h2>
-                <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-[oklch(0.75_0.005_65)]">{product.description}</p>
-                <div className="mt-3 flex items-baseline gap-2">
-                  <span className="font-['ButlerCustom'] text-xs tracking-[0.2em] text-[#ff0000]">Price</span>
-                  <span className="font-['ButlerCustom'] text-xs tracking-[0.2em] text-[#ff0000]">{formatCurrency(product.price)}</span>
-                </div>
-                <div className="mt-5 flex items-center gap-4">
+                <div className="relative mb-6 aspect-square h-64 w-64 lg:h-80 lg:w-80">
+                  <button type="button" onClick={() => openViewer(idx)} className="shop-zoom block h-full w-full overflow-hidden" aria-label={`查看 ${product.name} 的詳細介紹`}>
+                    <ProductImage src={product.image} alt={product.name} className="image-fade-in h-full w-full object-cover" />
+                    <span className="shop-zoom-veil" aria-hidden="true" />
+                    <span className="shop-zoom-text" aria-hidden="true"><span>READ MORE</span><i /></span>
+                  </button>
+                  {/* 加入購物車：浮在圖片右下角的「＋」，滑上去變購物袋 */}
                   <button
                     type="button"
                     onClick={() => addToCart(product.id)}
-                    className={`btn-scale inline-flex min-w-[150px] items-center justify-center gap-2 px-5 py-3 font-['ButlerCustom'] text-xs tracking-[0.16em] transition-colors ${
+                    aria-label={`將 ${product.name} 加入購物車`}
+                    title="加入購物車"
+                    className={`shop-add absolute bottom-3 right-3 flex h-12 w-12 items-center justify-center rounded-full shadow-[0_6px_20px_-6px_rgba(0,0,0,.8)] transition-colors duration-300 ${
                       justAddedId === product.id ? "bg-[#ff0000] text-white" : "bg-white text-black hover:bg-[#ff0000] hover:text-white"
                     }`}
                   >
                     {justAddedId === product.id ? (
-                      <><Check className="h-4 w-4" aria-hidden="true" />已加入</>
+                      <Check className="h-5 w-5" aria-hidden="true" />
                     ) : (
-                      <><ShoppingBag className="h-4 w-4" aria-hidden="true" />Add to cart</>
+                      <>
+                        <Plus className="shop-add-plus h-5 w-5" aria-hidden="true" />
+                        <ShoppingBag className="shop-add-bag h-5 w-5" aria-hidden="true" />
+                      </>
                     )}
                   </button>
-                  {cart[product.id] ? (
-                    <button type="button" onClick={goToCheckout} className="font-['ButlerCustom'] text-xs tracking-[0.12em] text-white/60 underline decoration-white/30 underline-offset-4 transition-colors hover:text-white">
-                      購物車內 ×{cart[product.id]}
-                    </button>
-                  ) : null}
                 </div>
+                <h2 className="font-['ButlerCustom'] text-lg text-white transition-colors duration-200 group-hover:text-[oklch(0.88_0.14_88)] lg:text-xl">{product.name}</h2>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-['ButlerCustom'] text-[14px] tracking-[0.2em] text-[#ff0000]">Price</span>
+                  <span className="font-['ButlerCustom'] text-[14px] tracking-[0.2em] text-[#ff0000]">{formatCurrency(product.price)}</span>
+                </div>
+                {cart[product.id] ? (
+                  <button type="button" onClick={goToCheckout} className="mt-4 font-['ButlerCustom'] text-xs tracking-[0.12em] text-white/60 underline decoration-white/30 underline-offset-4 transition-colors hover:text-white">
+                    購物車內 ×{cart[product.id]}
+                  </button>
+                ) : null}
               </article>
             ))}
           </div>
@@ -466,6 +594,26 @@ export default function Shop() {
                 </>
               )}
             </form>
+          </div>
+
+          {/* 常見問題 */}
+          <div className="shop-faq mt-20 max-w-[860px]">
+            <p className="mb-3 font-['ButlerCustom'] text-xs tracking-[0.2em] text-white/35">FAQ</p>
+            <h3 className="mb-4 font-['ButlerCustom'] text-2xl text-white">常見問題</h3>
+            <div className="border-t border-white/10">
+              {FAQ.map((item) => (
+                <details key={item.q} open>
+                  <summary>{item.q}</summary>
+                  <div className="ans">{item.a}</div>
+                </details>
+              ))}
+            </div>
+            <div className="mt-10 border border-white/10 bg-white/[0.03] px-6 py-6 sm:px-8">
+              <h4 className="font-['ButlerCustom'] text-lg tracking-[1px] text-white">聯絡我們</h4>
+              <p className="mt-2 text-sm leading-7 text-[oklch(0.75_0.005_65)]">
+                訂單與商品相關問題，請來信 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a>
+              </p>
+            </div>
           </div>
         </div>
       </section>
