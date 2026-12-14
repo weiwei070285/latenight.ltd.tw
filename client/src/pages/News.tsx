@@ -4,7 +4,9 @@
    分類篩選有重新排列動畫；點開為全螢幕輪播，所有案子串在一起，可左右切換
    ============================================================ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Layout from "@/components/Layout";
+import SwipeCarousel from "@/components/SwipeCarousel";
 import { asset } from "@/lib/asset";
 
 const projects: any[] = [
@@ -173,15 +175,12 @@ const CSS = `
  .pj-row .pj-meta{grid-column:2;order:3}.pj-row .pj-sd{grid-column:2;margin:0}.pj-row h2{grid-column:2}
  .pj-row:hover h2,.pj-row.lit h2,.pj-row:hover .pj-sd,.pj-row.lit .pj-sd{transform:none}
 }
-.pj-box{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.96);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+.pj-box{position:fixed;inset:0;z-index:200;background:#000;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
 .pj-box.open{opacity:1;visibility:visible}
 .pj-top{display:flex;justify-content:space-between;align-items:center;padding:14px max(4vw,16px);font-size:12px;letter-spacing:1px;color:#6f6f6f}
 .pj-close{background:none;border:1px solid #333;color:#f2f0ec;width:44px;height:44px;font-size:20px;cursor:pointer}
-.pj-stage{position:relative;min-height:0;display:grid}
-.pj-slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
-.pj-slides::-webkit-scrollbar{display:none}
-.pj-slide{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:0 max(4vw,16px)}
-.pj-slide img{max-width:100%;max-height:100%;object-fit:contain}
+.pj-stage{position:relative;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden}
+.pj-slide-img{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .pj-nav{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:48px;height:48px;background:rgba(0,0,0,.45);border:1px solid #3a3a3a;color:#f2f0ec;cursor:pointer;transition:border-color .3s,background .3s}
 .pj-nav:hover{border-color:#bbb;background:rgba(0,0,0,.7)}
 .pj-nav.prev{left:max(2vw,8px)}.pj-nav.next{right:max(2vw,8px)}
@@ -226,7 +225,6 @@ export default function Project() {
 
   const rowsRef = useRef<HTMLUListElement>(null);
   const peekRef = useRef<HTMLDivElement>(null);
-  const slidesRef = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const lastFocus = useRef<HTMLElement | null>(null);
 
@@ -329,25 +327,18 @@ export default function Project() {
     const start = Math.max(0, flat.findIndex((f) => f.pi === pi));
     setOrder(ord); setSlides(flat); setCur(start); setInfoP(pi); setFade(false); setOpen(true);
     document.body.style.overflow = "hidden";
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = slidesRef.current; if (el) el.scrollTo({ left: el.clientWidth * start, behavior: "instant" as ScrollBehavior });
-      document.getElementById("pj-close")?.focus();
-    }));
+    requestAnimationFrame(() => document.getElementById("pj-close")?.focus({ preventScroll: true }));
   };
   const closeBox = useCallback(() => { setOpen(false); document.body.style.overflow = ""; lastFocus.current?.focus?.(); }, []);
-  const goTo = (n: number, smooth = true) => { const el = slidesRef.current; if (el) el.scrollTo({ left: n * el.clientWidth, behavior: smooth ? "smooth" : ("instant" as ScrollBehavior) }); };
+  // 上一張／下一張：到最後一張會接回第一張
   const step = useCallback((d: number) => {
-    const n = cur + d;
-    if (n < 0) goTo(slides.length - 1, false); else if (n >= slides.length) goTo(0, false); else goTo(n);
-  }, [cur, slides.length]);
+    const L = slides.length; if (!L) return;
+    setCur((c) => (c + d + L) % L);
+  }, [slides.length]);
+  // 直接跳到上一個／下一個案子的第一張
   const jump = (d: number) => {
     const o = order.indexOf(slides[cur]?.pi), L = order.length; const t = order[(o + d + L) % L];
-    const n = slides.findIndex((f) => f.pi === t); goTo(n, Math.abs(n - cur) <= 6);
-  };
-  const onSlidesScroll = () => {
-    const el = slidesRef.current; if (!el || !slides.length) return;
-    const n = Math.max(0, Math.min(slides.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
-    if (n !== cur) setCur(n);
+    const n = slides.findIndex((f) => f.pi === t); if (n >= 0) setCur(n);
   };
   /* 換到另一個案子時，說明淡出再淡入 */
   useEffect(() => {
@@ -360,10 +351,9 @@ export default function Project() {
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") closeBox(); if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1); };
-    const rs = () => goTo(cur, false);
-    addEventListener("keydown", key); addEventListener("resize", rs);
-    return () => { removeEventListener("keydown", key); removeEventListener("resize", rs); };
-  }, [open, step, closeBox, cur]);
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [open, step, closeBox]);
 
   const s = slides[cur];
   const p = sorted[infoP];
@@ -415,21 +405,22 @@ export default function Project() {
         {sorted.map((pr, i) => <img key={pr.id} src={coverOf(pr)} data-i={i} alt="" />)}
       </div>
 
-      {/* 全螢幕輪播 */}
-      <div className={`pj-box${open ? " open" : ""}`} role="dialog" aria-modal="true" aria-label="案子詳情" aria-hidden={!open}>
+      {/* 全螢幕輪播（放在頁面最外層，不會被其他元素蓋住） */}
+      {createPortal(<div className={`pj-box${open ? " open" : ""}`} role="dialog" aria-modal="true" aria-label="案子詳情" aria-hidden={!open}>
         <div className="pj-top">
           <span>{s ? `${String(s.o + 1).padStart(2, "0")} / ${String(order.length).padStart(2, "0")}${nImg > 1 ? `　·　照片 ${s.k + 1} / ${nImg}` : ""}` : ""}</span>
           <button id="pj-close" className="pj-close" type="button" aria-label="關閉" onClick={closeBox}>×</button>
         </div>
         <div className="pj-stage">
-          <div className="pj-slides" ref={slidesRef} onScroll={onSlidesScroll}
-            onClick={(e) => { if ((e.target as HTMLElement).classList.contains("pj-slide")) closeBox(); }}>
-            {slides.map((f, n) => (
-              <div className="pj-slide" key={`${f.pi}-${f.k}`}>
-                <img src={f.src} alt={sorted[f.pi].title} loading={Math.abs(n - cur) <= 2 ? "eager" : "lazy"} />
-              </div>
-            ))}
-          </div>
+          {open && (
+            <SwipeCarousel
+              count={slides.length}
+              index={cur}
+              onIndexChange={setCur}
+              onBackdropClick={closeBox}
+              renderSlide={(n) => <img className="pj-slide-img" src={slides[n].src} alt={sorted[slides[n].pi].title} draggable={false} />}
+            />
+          )}
           <button className="pj-nav prev" type="button" aria-label="上一張" onClick={() => step(-1)}>{chev("M15 5l-7 7 7 7")}</button>
           <button className="pj-nav next" type="button" aria-label="下一張" onClick={() => step(1)}>{chev("M9 5l7 7-7 7")}</button>
         </div>
@@ -449,7 +440,7 @@ export default function Project() {
           <button type="button" className="pv" onClick={() => jump(-1)}><span className="ar">←</span><span><small>上一個案子</small><b>{prevP?.title}</b></span></button>
           <button type="button" className="nx" onClick={() => jump(1)}><span><small>下一個案子</small><b>{nextP?.title}</b></span><span className="ar">→</span></button>
         </div>
-      </div>
+      </div>, document.body)}
     </Layout>
   );
 }

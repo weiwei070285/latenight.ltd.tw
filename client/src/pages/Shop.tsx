@@ -9,7 +9,9 @@
    ============================================================ */
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import Layout from "@/components/Layout";
+import SwipeCarousel from "@/components/SwipeCarousel";
 import { asset } from "@/lib/asset";
 import { onCheckoutRequest, useCart } from "@/lib/cartStore";
 
@@ -105,15 +107,12 @@ const SHOP_CSS = `
 .shop-add:hover .shop-add-plus,.shop-add:focus-visible .shop-add-plus{display:none}
 .shop-add:hover .shop-add-bag,.shop-add:focus-visible .shop-add-bag{display:block;animation:shopBag .3s ease}
 @keyframes shopBag{from{transform:scale(.6) rotate(-12deg);opacity:0}to{transform:none;opacity:1}}
-.shop-viewer{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.96);display:grid;grid-template-rows:auto minmax(0,1fr) auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+.shop-viewer{position:fixed;inset:0;z-index:200;background:#000;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
 .shop-viewer.open{opacity:1;visibility:visible}
 .shop-viewer-top{display:flex;justify-content:space-between;align-items:center;padding:14px max(4vw,16px);font-size:12px;letter-spacing:1px;color:#6f6f6f}
 .shop-viewer-close{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid #333;color:#f2f0ec;background:none}
-.shop-viewer-stage{position:relative;min-height:0;display:grid}
-.shop-viewer-slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
-.shop-viewer-slides::-webkit-scrollbar{display:none}
-.shop-viewer-slide{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:0 max(4vw,16px)}
-.shop-viewer-slide img{max-width:100%;max-height:100%;object-fit:contain}
+.shop-viewer-stage{position:relative;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden}
+.shop-viewer-img{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .shop-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:48px;height:48px;background:rgba(0,0,0,.45);border:1px solid #3a3a3a;color:#f2f0ec;transition:border-color .3s}
 .shop-viewer-nav:hover{border-color:#bbb}
 .shop-viewer-nav.prev{left:max(2vw,8px)}.shop-viewer-nav.next{right:max(2vw,8px)}
@@ -402,26 +401,9 @@ export default function Shop() {
 
   // ---- 商品大圖檢視：點圖片打開，左右切換商品 ----
   const [viewer, setViewer] = useState<number | null>(null);
-  const viewerSlides = useRef<HTMLDivElement>(null);
-  const openViewer = (idx: number) => {
-    setViewer(idx);
-    document.body.style.overflow = "hidden";
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = viewerSlides.current;
-      if (el) el.scrollTo({ left: el.clientWidth * idx, behavior: "instant" as ScrollBehavior });
-    }));
-  };
+  const openViewer = (idx: number) => { setViewer(idx); document.body.style.overflow = "hidden"; };
   const closeViewer = () => { setViewer(null); document.body.style.overflow = ""; };
-  const viewerGo = (d: number) => {
-    const el = viewerSlides.current; if (el === null || viewer === null) return;
-    const n = (viewer + d + products.length) % products.length;
-    el.scrollTo({ left: el.clientWidth * n, behavior: Math.abs(n - viewer) === 1 ? "smooth" : ("instant" as ScrollBehavior) });
-  };
-  const onViewerScroll = () => {
-    const el = viewerSlides.current; if (!el || viewer === null) return;
-    const n = Math.max(0, Math.min(products.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
-    if (n !== viewer) setViewer(n);
-  };
+  const viewerGo = (d: number) => setViewer((v) => (v === null ? v : (v + d + products.length) % products.length));
   useEffect(() => {
     if (viewer === null) return;
     const key = (e: KeyboardEvent) => {
@@ -431,27 +413,28 @@ export default function Shop() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [viewer === null]);
   const vp = viewer !== null ? products[viewer] : null;
 
   return (
     <Layout>
       <style>{SHOP_CSS}</style>
-      {/* 商品大圖檢視 */}
-      <div className={`shop-viewer${viewer !== null ? " open" : ""}`} role="dialog" aria-modal="true" aria-label="商品圖片" aria-hidden={viewer === null}>
+      {/* 商品大圖檢視（放在頁面最外層，不會被其他元素蓋住） */}
+      {createPortal(<div className={`shop-viewer${viewer !== null ? " open" : ""}`} role="dialog" aria-modal="true" aria-label="商品圖片" aria-hidden={viewer === null}>
         <div className="shop-viewer-top">
           <span>{viewer !== null ? `${String(viewer + 1).padStart(2, "0")} / ${String(products.length).padStart(2, "0")}` : ""}</span>
           <button type="button" className="shop-viewer-close" aria-label="關閉" onClick={closeViewer}><X className="h-5 w-5" aria-hidden="true" /></button>
         </div>
         <div className="shop-viewer-stage">
-          <div className="shop-viewer-slides" ref={viewerSlides} onScroll={onViewerScroll}
-            onClick={(e) => { if ((e.target as HTMLElement).classList.contains("shop-viewer-slide")) closeViewer(); }}>
-            {products.map((product) => (
-              <div className="shop-viewer-slide" key={product.id}>
-                {product.image ? <img src={product.image} alt={product.name} /> : null}
-              </div>
-            ))}
-          </div>
+          {viewer !== null && (
+            <SwipeCarousel
+              count={products.length}
+              index={viewer}
+              onIndexChange={setViewer}
+              onBackdropClick={closeViewer}
+              renderSlide={(i) => products[i].image ? <img className="shop-viewer-img" src={products[i].image} alt={products[i].name} draggable={false} /> : null}
+            />
+          )}
           <button type="button" className="shop-viewer-nav prev" aria-label="上一個商品" onClick={() => viewerGo(-1)}><ChevronLeft className="h-6 w-6" aria-hidden="true" /></button>
           <button type="button" className="shop-viewer-nav next" aria-label="下一個商品" onClick={() => viewerGo(1)}><ChevronRight className="h-6 w-6" aria-hidden="true" /></button>
         </div>
@@ -473,7 +456,7 @@ export default function Shop() {
             </button>
           </div>
         )}
-      </div>
+      </div>, document.body)}
       <section className="relative overflow-hidden bg-black px-6 pb-6 pt-32 lg:px-10 lg:pb-8 lg:pt-40">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_78%_20%,oklch(0.88_0.14_88/0.10),transparent_34%)]" />
         <div className="relative z-10 mx-auto max-w-[1400px]">
