@@ -19,6 +19,7 @@ const AREA_NIGHT_IMAGE = asset("images/shop-area-night-cassette.webp");
 const TV_KEYCHAIN_IMAGE = asset("images/shop-tv-keychain.webp");
 const LINE_PAY_QR_IMAGE = asset("images/line-pay-qr.webp");
 const SHIPPING_FEE = 60;
+const COUPON_MIN_SUBTOTAL = 800; // 折扣碼門檻（實際以 Apps Script 設定為準）
 const ORDER_EMAIL = "latenight.ltd.tw@gmail.com";
 /** Google Apps Script web app URL (ends with /exec). Empty = preview mode. */
 const ORDER_ENDPOINT = "https://script.google.com/macros/s/AKfycbyLcFjKZQMh73xmd26QezAq_JNC-MQhVTbvg-8oqfOxyKuvRqaZPwMnyfIKRxOug1gGDg/exec";
@@ -81,9 +82,10 @@ const products: Product[] = [
 /* 常見問題（內容可直接修改這裡） */
 const FAQ: { q: string; a: ReactNode }[] = [
   { q: "有哪些付款方式", a: "目前提供 LINE PAY 與銀行轉帳。付款完成後，請在表單填寫 LINE PAY 電話末三碼或匯款末五碼，方便我們對帳。" },
-  { q: "多久會收到商品呢", a: "送出訂單後會立即寄出訂單確認信。我們確認款項後，將於 5-7 個工作天內出貨，到貨時 7-11 會通知，再請留意簡訊。" },
+  { q: "多久會收到商品呢", a: "送出訂單後會立即寄出訂單確認信。我們核對款項後，將於 5-7 個工作天內出貨，到貨時 7-11 會通知，再請留意簡訊。" },
   { q: "沒收到訂單確認信怎麼辦", a: <>請先檢查垃圾信件匣或促銷內容分類。若仍未收到，請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a>，並附上姓名與手機。</> },
   { q: "想修改收貨資訊", a: <>出貨前都可以更改，請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a>，並附上訂單編號、收件人姓名與手機。</> },
+  { q: "商品有瑕疵怎麼辦", a: <>請於收到貨的 7 日內錄影開箱過程，若商品有瑕疵或疑慮，請您立即提供開箱過程以及商品照片至<a href={`mailto:${ORDER_EMAIL}`}>官方信箱</a>（{ORDER_EMAIL}），並附上您的訂單編號及問題內容，待收到後會盡快協助您。</> },
   { q: "海外可以購買嗎？", a: <>目前僅提供台灣 7-ELEVEN 店到店取貨。海外需求請來信至 <a href={`mailto:${ORDER_EMAIL}`}>{ORDER_EMAIL}</a> 詢問。</> },
 ];
 
@@ -183,9 +185,51 @@ export default function Shop() {
 
   const subtotal = cartItems.reduce((total, item) => total + item.price * item.quantity, 0);
   const shipping = cartItems.length > 0 ? SHIPPING_FEE : 0;
-  const total = subtotal + shipping;
+  // ---- 折扣碼（實際能否使用由 Google Apps Script 判斷）----
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number; phone: string } | null>(null);
+  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+  const discount = coupon ? coupon.discount : 0;
+  const total = subtotal + shipping - discount;
   const normalizedPhone = customer.phone.replace(/\D/g, "");
   const isPhoneValid = /^09\d{8}$/.test(normalizedPhone);
+
+  // 小計低於門檻或換了手機號碼，已套用的折扣碼就失效，需要重新套用
+  useEffect(() => {
+    if (!coupon) return;
+    if (subtotal < COUPON_MIN_SUBTOTAL) {
+      setCoupon(null);
+      setCouponMsg({ ok: false, text: `商品小計未滿 ${formatCurrency(COUPON_MIN_SUBTOTAL)}，折扣碼已取消，請加購後再套用。` });
+    } else if (normalizedPhone !== coupon.phone) {
+      setCoupon(null);
+      setCouponMsg({ ok: false, text: "手機號碼已變更，請重新套用折扣碼。" });
+    }
+  }, [subtotal, normalizedPhone, coupon]);
+
+  const applyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) { setCouponMsg({ ok: false, text: "請輸入折扣碼。" }); return; }
+    if (!isPhoneValid) { setCouponMsg({ ok: false, text: "請先填寫正確的手機號碼，再套用折扣碼。" }); return; }
+    if (subtotal < COUPON_MIN_SUBTOTAL) { setCouponMsg({ ok: false, text: `商品小計需滿 ${formatCurrency(COUPON_MIN_SUBTOTAL)} 才能使用折扣碼。` }); return; }
+    setCouponChecking(true); setCouponMsg(null);
+    try {
+      const url = `${ORDER_ENDPOINT}?action=coupon&code=${encodeURIComponent(code)}&phone=${normalizedPhone}&subtotal=${subtotal}`;
+      const data = await fetch(url).then((r) => r.json());
+      if (data?.ok && data.code && Number(data.discount) > 0) {
+        setCoupon({ code: data.code, discount: Number(data.discount) || 0, phone: normalizedPhone });
+        setCouponMsg({ ok: true, text: data.message || "已套用折扣碼。" });
+      } else {
+        setCoupon(null);
+        setCouponMsg({ ok: false, text: data?.message || "目前無法使用折扣碼，請稍後再試。" });
+      }
+    } catch {
+      setCouponMsg({ ok: false, text: "目前無法檢查折扣碼，請稍後再試。" });
+    } finally {
+      setCouponChecking(false);
+    }
+  };
+  const removeCoupon = () => { setCoupon(null); setCouponInput(""); setCouponMsg(null); };
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email);
 
   const updateQuantity = (productId: number, quantity: number) => {
@@ -306,6 +350,8 @@ export default function Shop() {
       })),
       subtotal,
       shipping,
+      coupon: coupon?.code ?? "",
+      discount,
       total,
       name: customer.name.trim(),
       phone: normalizedPhone,
@@ -327,18 +373,28 @@ export default function Shop() {
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+        if (!res.ok || !data?.ok) {
+          const msg = String(data?.error || "");
+          // 折扣碼在送出時才發現不能用（例如同時用過），直接告訴客人原因
+          if (msg.includes("折扣碼")) { setCoupon(null); setCouponMsg({ ok: false, text: msg }); throw Object.assign(new Error(msg), { coupon: true }); }
+          throw new Error(msg || `HTTP ${res.status}`);
+        }
       } else {
         await new Promise((r) => setTimeout(r, 900)); // preview mode
       }
       setSubmittedOrder({ number: orderNumber, total, email: payload.email });
       setCart({});
       setCustomer(emptyCustomer);
+      setCoupon(null); setCouponInput(""); setCouponMsg(null);
       setHasPaid(false);
       setIsConfirming(false);
       window.scrollTo({ top: document.getElementById("order-form")?.offsetTop ?? 0, behavior: "smooth" });
-    } catch {
-      setFormError(`訂單送出失敗，請稍後再試一次；若持續失敗，請將訂單內容寄到 ${ORDER_EMAIL}。`);
+    } catch (err) {
+      if ((err as { coupon?: boolean })?.coupon) {
+        setFormError(`${(err as Error).message}。訂單尚未送出，請返回修改；若已依折扣後金額付款，請來信 ${ORDER_EMAIL}，我們會協助處理。`);
+      } else {
+        setFormError(`訂單送出失敗，請稍後再試一次；若持續失敗，請將訂單內容寄到 ${ORDER_EMAIL}。`);
+      }
     } finally {
       setIsSending(false);
     }
@@ -513,6 +569,7 @@ export default function Shop() {
                 <div className="space-y-2 border-t border-white/10 px-5 py-5 text-sm">
                   <div className="flex justify-between text-white/50"><span>商品小計</span><span>{formatCurrency(subtotal)}</span></div>
                   <div className="flex justify-between text-white/50"><span>運費</span><span>{formatCurrency(shipping)}</span></div>
+                  {coupon && <div className="flex justify-between text-[#ff0000]"><span>折扣（{coupon.code}）</span><span>-{formatCurrency(discount)}</span></div>}
                   <div className="flex justify-between border-t border-white/10 pt-3 font-['ButlerCustom'] text-lg text-white"><span>Total</span><span>{formatCurrency(total)}</span></div>
                 </div>
               </div>
@@ -531,7 +588,7 @@ export default function Shop() {
                   </div>
                   <p className="mx-auto mt-6 max-w-sm text-sm leading-7 text-white/60">
                     訂單確認信已寄到 <span className="text-white">{submittedOrder.email}</span>。<br />
-                    我們確認款項後將於 5-7 個工作天出貨，<br />商品到店時 7-11 會另有簡訊通知。
+                    我們核對款項後將於 5-7 個工作天出貨，<br />商品到店時 7-11 會另有簡訊通知。
                   </p>
                   <button type="button" onClick={() => setSubmittedOrder(null)} className="btn-scale mt-8 border border-white/20 px-5 py-3 font-['ButlerCustom'] text-xs tracking-[0.16em] text-white transition-colors hover:border-white">繼續選購</button>
                 </div>
@@ -543,6 +600,7 @@ export default function Shop() {
                     {cartItems.map((item) => <div key={item.id} className="flex justify-between gap-4"><span>{item.name} × {item.quantity}</span><span>{formatCurrency(item.price * item.quantity)}</span></div>)}
                     <div className="flex justify-between gap-4"><span>商品小計</span><span>{formatCurrency(subtotal)}</span></div>
                     <div className="flex justify-between gap-4"><span>運費</span><span>{formatCurrency(shipping)}</span></div>
+                    {coupon && <div className="flex justify-between gap-4 text-[#ff0000]"><span>折扣（{coupon.code}）</span><span>-{formatCurrency(discount)}</span></div>}
                     <div className="flex justify-between gap-4 border-t border-white/10 pt-3 font-['ButlerCustom'] text-lg text-white"><span>訂單總額</span><span>{formatCurrency(total)}</span></div>
                   </div>
                   <div className="mt-6 space-y-2 text-sm leading-7 text-white/65">
@@ -570,6 +628,23 @@ export default function Shop() {
                 <input type="text" name="website" tabIndex={-1} autoComplete="off" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden="true" />
                 <label className="block"><span className="mb-2 block font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45">姓名 Name <em className="font-normal not-italic tracking-normal text-white/45">（請填寫身分證件上之本名，以確保後續取貨順利。）</em></span><input name="name" required value={customer.name} onChange={(event) => handleCustomerChange("name", event.target.value)} className="w-full border-b border-white/20 bg-transparent px-0 py-3 font-['ButlerCustom'] text-sm text-white outline-none transition-colors placeholder:text-white/25 focus:border-white" placeholder="Your name" /></label>
                 <label className="block"><span className="mb-2 block font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45">電話 Phone</span><input name="phone" required type="tel" value={customer.phone} onChange={(event) => { handleCustomerChange("phone", event.target.value); setFormError(""); }} aria-invalid={Boolean(customer.phone) && !isPhoneValid} className={`w-full border-b bg-transparent px-0 py-3 font-['ButlerCustom'] text-sm text-white outline-none transition-colors placeholder:text-white/25 focus:border-white ${customer.phone && !isPhoneValid ? "border-[#ff5555]" : "border-white/20"}`} placeholder="09xx-xxx-xxx" />{customer.phone && !isPhoneValid && <span className="mt-2 block text-xs leading-5 text-[#ff5555]">格式請填 10 碼手機號碼，例如 09xx-xxx-xxx。</span>}{customer.phone && isPhoneValid && <span className="mt-2 block text-xs leading-5 text-white/45">手機格式正確。</span>}</label>
+                <div className="block">
+                  <span className="mb-2 block font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45">折扣碼 Promo Code <em className="font-normal not-italic tracking-normal text-white/45">（選填，請先填好手機號碼）</em></span>
+                  {coupon ? (
+                    <div className="flex items-center justify-between gap-3 border-b border-white/20 py-3">
+                      <span className="font-['ButlerCustom'] text-sm tracking-[0.12em] text-white">{coupon.code}<span className="ml-3 text-[#ff0000]">-{formatCurrency(discount)}</span></span>
+                      <button type="button" onClick={removeCoupon} className="text-xs tracking-[0.1em] text-white/50 underline underline-offset-4 transition-colors hover:text-white">移除</button>
+                    </div>
+                  ) : (
+                    <div className="flex items-end gap-3">
+                      <input name="coupon" value={couponInput} onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponMsg(null); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyCoupon(); } }} autoComplete="off" className="w-full border-b border-white/20 bg-transparent px-0 py-3 font-['ButlerCustom'] text-sm uppercase tracking-[0.12em] text-white outline-none transition-colors placeholder:normal-case placeholder:tracking-normal placeholder:text-white/25 focus:border-white" placeholder="輸入折扣碼" />
+                      <button type="button" onClick={applyCoupon} disabled={couponChecking} className="btn-scale inline-flex shrink-0 items-center gap-2 border border-white/30 px-4 py-2.5 font-['ButlerCustom'] text-xs tracking-[0.16em] text-white transition-colors hover:border-white hover:bg-white hover:text-black disabled:cursor-wait disabled:opacity-60">
+                        {couponChecking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}套用
+                      </button>
+                    </div>
+                  )}
+                  {couponMsg && <span role="status" className={`mt-2 block text-xs leading-5 ${couponMsg.ok ? "text-white/60" : "text-[#ff5555]"}`}>{couponMsg.text}</span>}
+                </div>
                 <label className="block"><span className="mb-2 flex items-center justify-between gap-3 font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45"><span>7-ELEVEN 店到店門市</span><a href="https://emap.pcsc.com.tw/" target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-white transition-colors hover:text-[oklch(0.88_0.14_88)]">查詢門市 <ArrowUpRight className="h-3 w-3" aria-hidden="true" /></a></span><input name="store" required value={customer.store} onChange={(event) => handleCustomerChange("store", event.target.value)} className="w-full border-b border-white/20 bg-transparent px-0 py-3 font-['ButlerCustom'] text-sm text-white outline-none transition-colors placeholder:text-white/25 focus:border-white" placeholder="例如：台北市中正區 ○○門市（店號）" /></label>
                 <label className="block"><span className="mb-2 block font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45">聯絡 Email <em className="font-normal not-italic tracking-normal text-white/45">（訂單確認信會寄到這裡）</em></span><input name="email" required type="email" value={customer.email} onChange={(event) => { handleCustomerChange("email", event.target.value); setFormError(""); }} aria-invalid={Boolean(customer.email) && !isEmailValid} className={`w-full border-b bg-transparent px-0 py-3 font-['ButlerCustom'] text-sm text-white outline-none transition-colors placeholder:text-white/25 focus:border-white ${customer.email && !isEmailValid ? "border-[#ff5555]" : "border-white/20"}`} placeholder="you@example.com" />{customer.email && !isEmailValid && <span className="mt-2 block text-xs leading-5 text-[#ff5555]">請輸入正確的 Email，例如 you@example.com。</span>}{customer.email && isEmailValid && <span className="mt-2 block text-xs leading-5 text-white/45">Email 格式正確。</span>}</label>
                 <label className="block"><span className="mb-2 block font-['ButlerCustom'] text-xs tracking-[0.16em] text-white/45">付款方式</span><select name="paymentMethod" required value={customer.paymentMethod} onChange={(event) => handleCustomerChange("paymentMethod", event.target.value)} className="w-full border-b border-white/20 bg-[oklch(0.15_0.005_285)] px-0 py-3 font-['ButlerCustom'] text-sm text-white outline-none transition-colors focus:border-white"><option value="" disabled>請選擇付款方式</option><option value="LINE PAY">LINE PAY</option><option value="銀行轉帳">銀行轉帳</option></select></label>
@@ -602,7 +677,7 @@ export default function Shop() {
             <h3 className="mb-4 font-['ButlerCustom'] text-2xl text-white">常見問題</h3>
             <div className="border-t border-white/10">
               {FAQ.map((item) => (
-                <details key={item.q} open>
+                <details key={item.q}>
                   <summary>{item.q}</summary>
                   <div className="ans">{item.a}</div>
                 </details>
